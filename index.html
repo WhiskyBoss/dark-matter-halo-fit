@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>暗物質暈與旋轉曲線擬合 Dark Matter Halo Fit</title>
+<style>
+:root{--bg:#0d0a1a;--panel:#171231;--panel2:#1f1842;--ink:#ece9fb;--mut:#a49fd0;--acc:#b78cff;--acc2:#ffd166;--good:#7ee2a8;--bad:#ff7a90;--line:#332a63}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1100px 600px at 15% -10%,#2a1d5e,var(--bg));color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:clamp(24px,4.5vw,38px);margin:6px 0 2px}
+.sub{color:var(--mut);margin:0 0 16px}.sub b{color:var(--acc2)}
+.badge{display:inline-block;background:#4a2b00;color:#ffd166;border:1px solid #8a5a00;border-radius:999px;padding:1px 10px;font-size:12.5px;font-weight:700}
+.grid{display:grid;grid-template-columns:340px 1fr;gap:16px}@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.card h2{font-size:16px;margin:0 0 10px;color:var(--acc)}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}
+label output{float:right;color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=number]{width:90px;background:#0e0a28;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.btnrow button{flex:1 1 30%;background:#0e0a28;color:var(--mut);border:1px solid var(--line);border-radius:9px;padding:9px 6px;cursor:pointer;font-size:14px}
+.btnrow button:hover{border-color:var(--acc);color:var(--ink)}
+.btnrow button.primary{background:var(--acc);color:#1d0b3d;border-color:var(--acc);font-weight:700}
+canvas{width:100%;height:auto;display:block;background:#09061a;border:1px solid var(--line);border-radius:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin:12px 0}
+.kpi{background:#0e0a28;border:1px solid var(--line);border-radius:11px;padding:10px}
+.kpi .v{font-size:19px;font-weight:700;color:var(--acc2)}.kpi .k{font-size:12px;color:var(--mut)}
+.note{font-size:13px;color:var(--mut)}.note b{color:var(--ink)}
+.eq{font-family:Georgia,serif;background:#0e0a28;border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin:10px 0;overflow-x:auto;white-space:nowrap;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}
+th{color:var(--mut)}
+footer{margin-top:22px;color:var(--mut);font-size:12.5px;border-top:1px solid var(--line);padding-top:12px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:16px;height:3px;margin-right:5px;vertical-align:middle}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🌌 暗物質暈與旋轉曲線擬合</h1>
+<p class="sub"><b>Dark Matter Halo Fit</b> — NFW 暗物質暈＋指數盤＋核球的旋轉曲線分解、最小二乘擬合與參數簡併探索。 <span class="badge">合成資料 synthetic data</span></p>
+
+<div class="grid">
+<section class="card">
+<h2>模型參數（即時預覽）</h2>
+<label>暈質量 log<sub>10</sub>(M<sub>200</sub>/M<sub>☉</sub>) <output id="o-logm"></output></label>
+<input type="range" id="in-logm" min="9.5" max="13.2" step="0.01" value="12">
+<label>NFW 濃度 c<sub>200</sub> <output id="o-c"></output></label>
+<input type="range" id="in-c" min="3" max="30" step="0.1" value="10">
+<label>盤質光比縮放 Υ（× 基準盤質量） <output id="o-ups"></output></label>
+<input type="range" id="in-ups" min="0.1" max="2.5" step="0.01" value="1">
+<label>隨機種子 seed（合成資料噪聲）</label>
+<input type="number" id="in-seed" value="42" step="1">
+
+<div class="btnrow">
+<button id="btn-fit" class="primary">▶ 自動擬合（Nelder–Mead）</button>
+<button id="btn-regen">重新產生合成資料</button>
+<button id="btn-contour">計算 χ² 等高線</button>
+</div>
+<div class="btnrow" id="presets">
+<button data-p="mw">銀河型星系</button>
+<button data-p="dwarf">矮星系（暗物質主導）</button>
+<button data-p="massive">大質量盤星系</button>
+</div>
+
+<div class="eq">V²<sub>tot</sub>(r) = Υ·V²<sub>disk</sub> + V²<sub>bulge</sub> + V²<sub>NFW</sub>(r; M<sub>200</sub>, c)</div>
+<p class="note"><b>盤</b>：Freeman (1970) 指數盤解析式（Bessel I、K 函數以積分表示數值計算）。
+<b>核球</b>：Hernquist 剖面。 <b>暈</b>：NFW 剖面，r<sub>200</sub> 由 200ρ<sub>crit</sub>（H<sub>0</sub>=70）定義。
+資料點為<b>合成資料</b>：由「真值」參數產生並加入種子固定的高斯噪聲（σ≈3–8 km/s），<b>非真實觀測</b>。
+擬合以 χ² 最小化（Nelder–Mead 單純形法）；等高線圖對 Υ 做剖面化（profiling），呈現 M<sub>200</sub>–c–Υ 的簡併方向——這正是真實旋轉曲線分解的核心困難（教學模型）。</p>
+</section>
+
+<section>
+<div class="card">
+<h2>旋轉曲線分解 <span class="badge">合成資料</span></h2>
+<canvas id="cv" width="720" height="520"></canvas>
+<div class="legend">
+<span><span class="sw" style="background:#ece9fb"></span>總模型 V<sub>tot</sub></span>
+<span><span class="sw" style="background:#ffd166"></span>盤 Υ·V<sub>disk</sub></span>
+<span><span class="sw" style="background:#ff7a90"></span>核球</span>
+<span><span class="sw" style="background:#b78cff"></span>NFW 暈</span>
+<span>● 合成資料 ±σ</span>
+</div>
+<div class="kpis">
+<div class="kpi"><div class="v" id="k-chi2">–</div><div class="k">目前 χ² / 自由度</div></div>
+<div class="kpi"><div class="v" id="k-rms">–</div><div class="k">殘差 RMS（km/s）</div></div>
+<div class="kpi"><div class="v" id="k-vmax">–</div><div class="k">V<sub>max</sub> 模型（km/s）</div></div>
+<div class="kpi"><div class="v" id="k-fdm">–</div><div class="k">最外點暗物質占比 V²<sub>NFW</sub>/V²<sub>tot</sub></div></div>
+</div>
+<p class="note" id="fit-info">尚未擬合：拖動滑桿手動探索，或按「自動擬合」。</p>
+<table>
+<thead><tr><th>參數</th><th>真值（合成）</th><th>目前／擬合值</th><th>形式誤差（Fisher）</th></tr></thead>
+<tbody id="tbody"></tbody>
+</table>
+</div>
+<div class="card" style="margin-top:16px">
+<h2>簡併探索：Δχ² 等高線（log M<sub>200</sub> × c，Υ 已剖面化）</h2>
+<canvas id="cv2" width="720" height="420"></canvas>
+<p class="note" id="contour-info">按「計算 χ² 等高線」產生。亮區為 Δχ² ≤ 2.30（68%）、6.17（95%）信心區域（2 參數）；✕ 為真值、● 為最佳擬合。等高線拉長的方向即簡併方向：較重的暈可用較低濃度（或較輕的盤）補償。</p>
+</div>
+</section>
+</div>
+
+<footer>免責聲明：本網站為非營利教育用途。所有資料點皆為種子固定的合成資料（synthetic data），非真實星系觀測；模型為教學模型與近似（球對稱 NFW、薄指數盤、Hernquist 核球、H₀=70），未含氣體盤、非圓運動、傾角與距離誤差等真實效應。擬合結果僅供學習示意。</footer>
+</div>
+
+<script>
+'use strict';
+var G=4.30091727e-6; // kpc (km/s)^2 / Msun
+var H0=70, RHO_CRIT=2.77536627e11*Math.pow(H0/100,2)/1e9; // Msun/kpc^3
+
+/* ---------- seeded RNG ---------- */
+function mulberry32(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;
+  var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;
+  return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(rng){var u=0,v=0;while(u===0)u=rng();while(v===0)v=rng();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+
+/* ---------- Bessel I0,I1,K0,K1 via integral representations ---------- */
+function simpson(f,a,b,n){if(n%2)n++;var h=(b-a)/n,s=f(a)+f(b),i;
+  for(i=1;i<n;i++)s+=f(a+i*h)*(i%2?4:2);return s*h/3;}
+function besselI0(x){return simpson(function(t){return Math.exp(x*Math.cos(t));},0,Math.PI,120)/Math.PI;}
+function besselI1(x){return simpson(function(t){return Math.exp(x*Math.cos(t))*Math.cos(t);},0,Math.PI,120)/Math.PI;}
+function besselK0(x){if(x<=0)return Infinity;
+  return simpson(function(t){return Math.exp(-x*Math.cosh(t));},0,Math.acosh(1+40/x),160);}
+function besselK1(x){if(x<=0)return Infinity;
+  return simpson(function(t){return Math.exp(-x*Math.cosh(t))*Math.cosh(t);},0,Math.acosh(1+40/x),160);}
+
+/* ---------- components: each returns V^2 (km/s)^2 ---------- */
+function v2Disk(r,Md,Rd){ // Freeman exponential disk
+  if(r<=0||Md<=0)return 0;var y=r/(2*Rd);
+  var bracket=besselI0(y)*besselK0(y)-besselI1(y)*besselK1(y);
+  return (2*G*Md/Rd)*y*y*bracket;}
+function v2Bulge(r,Mb,a){if(r<=0||Mb<=0)return 0;return G*Mb*r/Math.pow(r+a,2);}
+function r200Of(M200){return Math.cbrt(3*M200/(4*Math.PI*200*RHO_CRIT));} // kpc
+function nfwF(c){return Math.log(1+c)-c/(1+c);}
+function v2NFW(r,M200,c){if(r<=0)return 0;
+  var r200=r200Of(M200),x=c*r/r200;
+  return G*M200/r*(Math.log(1+x)-x/(1+x))/nfwF(c);}
+function v2Total(r,par,gal){
+  return par.ups*v2Disk(r,gal.Md,gal.Rd)+v2Bulge(r,gal.Mb,gal.a)
+        +v2NFW(r,Math.pow(10,par.logM),par.c);}
+function vTotal(r,par,gal){return Math.sqrt(Math.max(0,v2Total(r,par,gal)));}
+
+/* ---------- synthetic data (labelled 合成資料) ---------- */
+var GALAXIES={
+  mw:{name:'銀河型星系',Md:5e10,Rd:3.0,Mb:1e10,a:0.7,rMax:40,
+      truth:{logM:12.0,c:10,ups:1.0}},
+  dwarf:{name:'矮星系',Md:2e8,Rd:1.2,Mb:0,a:0.5,rMax:12,
+      truth:{logM:10.3,c:14,ups:1.0}},
+  massive:{name:'大質量盤星系',Md:1.2e11,Rd:4.5,Mb:3e10,a:1.0,rMax:55,
+      truth:{logM:12.6,c:7,ups:1.0}}
+};
+function generateData(galKey,seed,n){
+  var gal=GALAXIES[galKey];n=n||28;
+  var rng=mulberry32(seed),pts=[],i;
+  var rMin=gal.rMax/65;
+  for(i=0;i<n;i++){var r=rMin*Math.pow(gal.rMax/rMin,i/(n-1));
+    var vTrue=vTotal(r,gal.truth,gal);
+    var sigma=3+0.02*vTrue;
+    pts.push({r:r,v:vTrue+gauss(rng)*sigma,sigma:sigma,vTrue:vTrue});}
+  return{galKey:galKey,seed:seed,points:pts,
+         disk2:pts.map(function(p){return v2Disk(p.r,gal.Md,gal.Rd);}),
+         bulge2:pts.map(function(p){return v2Bulge(p.r,gal.Mb,gal.a);})};
+}
+
+/* ---------- chi2 & fitting ---------- */
+function chi2(par,data){var gal=GALAXIES[data.galKey],M=Math.pow(10,par.logM),s=0,i;
+  for(i=0;i<data.points.length;i++){var p=data.points[i];
+    var v=Math.sqrt(Math.max(0,par.ups*data.disk2[i]+data.bulge2[i]+v2NFW(p.r,M,par.c)));
+    s+=Math.pow((p.v-v)/p.sigma,2);}
+  return s;}
+function nelderMead(f,x0,step,maxIter){
+  var n=x0.length,simplex=[x0.slice()],i,j;
+  for(i=0;i<n;i++){var x=x0.slice();x[i]+=step[i];simplex.push(x);}
+  var fv=simplex.map(f);
+  for(var iter=0;iter<(maxIter||1200);iter++){
+    var idx=simplex.map(function(_,i){return i;}).sort(function(a,b){return fv[a]-fv[b];});
+    simplex=idx.map(function(i){return simplex[i];});fv=idx.map(function(i){return fv[i];});
+    var spread=0;for(i=1;i<=n;i++)for(j=0;j<n;j++)
+      spread=Math.max(spread,Math.abs(simplex[i][j]-simplex[0][j]));
+    if(spread<1e-8)break;
+    var cen=[];for(j=0;j<n;j++){var s=0;for(i=0;i<n;i++)s+=simplex[i][j];cen.push(s/n);}
+    var xr=cen.map(function(c,j){return c+(c-simplex[n][j]);}),fr=f(xr);
+    if(fr<fv[0]){var xe=cen.map(function(c,j){return c+2*(c-simplex[n][j]);}),fe=f(xe);
+      if(fe<fr){simplex[n]=xe;fv[n]=fe;}else{simplex[n]=xr;fv[n]=fr;}}
+    else if(fr<fv[n-1]){simplex[n]=xr;fv[n]=fr;}
+    else{var xc=cen.map(function(c,j){return c+0.5*(simplex[n][j]-c);}),fc=f(xc);
+      if(fc<fv[n]){simplex[n]=xc;fv[n]=fc;}
+      else{for(i=1;i<=n;i++){simplex[i]=simplex[i].map(function(v,j){
+        return simplex[0][j]+0.5*(v-simplex[0][j]);});fv[i]=f(simplex[i]);}}}}
+  var best=0;for(i=1;i<=n;i++)if(fv[i]<fv[best])best=i;
+  return{x:simplex[best],f:fv[best],iters:iter};}
+function fit(data,init){
+  function obj(x){var par={logM:x[0],c:Math.exp(x[1]),ups:x[2]},pen=0;
+    if(par.logM<9.5)pen+=100+1e4*Math.pow(9.5-par.logM,2);
+    if(par.logM>13.2)pen+=100+1e4*Math.pow(par.logM-13.2,2);
+    if(par.c<3)pen+=100+1e3*Math.pow(Math.log(3/par.c),2);
+    if(par.c>30)pen+=100+1e3*Math.pow(Math.log(par.c/30),2);
+    if(par.ups<0.1)pen+=100+1e4*Math.pow(0.1-par.ups,2);
+    if(par.ups>2.5)pen+=100+1e4*Math.pow(par.ups-2.5,2);
+    return chi2(par,data)+pen;}
+  // coarse grid start around init to avoid local minima, then NM polish (twice)
+  var best=null,lm,lc,up;
+  for(lm=init.logM-0.8;lm<=init.logM+0.801;lm+=0.2)
+   for(lc=Math.log(Math.max(3,init.c))-0.7;lc<=Math.log(init.c)+0.701;lc+=0.35)
+    for(up=0.3;up<=2.01;up+=0.35){var v=obj([lm,lc,up]);
+      if(!best||v<best.f)best={x:[lm,lc,up],f:v};}
+  var r1=nelderMead(obj,best.x,[0.15,0.2,0.15],900);
+  var r2=nelderMead(obj,r1.x,[0.03,0.04,0.03],900);
+  var par={logM:r2.x[0],c:Math.exp(r2.x[1]),ups:r2.x[2]};
+  return{par:par,chi2:chi2(par,data),dof:data.points.length-3};}
+/* Fisher covariance at a parameter point: cov=(J^T W J)^-1, params (logM, ln c, ups) */
+function fisherCov(par,data){var gal=GALAXIES[data.galKey];
+  var x=[par.logM,Math.log(par.c),par.ups],steps=[1e-4,1e-4,1e-4];
+  function model(xv,i){var p=data.points[i];
+    return Math.sqrt(Math.max(0,xv[2]*data.disk2[i]+data.bulge2[i]
+      +v2NFW(p.r,Math.pow(10,xv[0]),Math.exp(xv[1]))));}
+  var F=[[0,0,0],[0,0,0],[0,0,0]],i,j,k;
+  for(i=0;i<data.points.length;i++){var J=[];
+    for(j=0;j<3;j++){var xp=x.slice(),xm=x.slice();
+      xp[j]+=steps[j];xm[j]-=steps[j];
+      J.push((model(xp,i)-model(xm,i))/(2*steps[j]));}
+    var w=1/Math.pow(data.points[i].sigma,2);
+    for(j=0;j<3;j++)for(k=0;k<3;k++)F[j][k]+=w*J[j]*J[k];}
+  // 3x3 inverse via adjugate
+  var a=F[0][0],b=F[0][1],c=F[0][2],d=F[1][0],e=F[1][1],f=F[1][2],
+      g=F[2][0],h=F[2][1],ii=F[2][2];
+  var det=a*(e*ii-f*h)-b*(d*ii-f*g)+c*(d*h-e*g);
+  if(!isFinite(det)||det===0)return null;
+  var inv=[[(e*ii-f*h)/det,(c*h-b*ii)/det,(b*f-c*e)/det],
+           [(f*g-d*ii)/det,(a*ii-c*g)/det,(c*d-a*f)/det],
+           [(d*h-e*g)/det,(b*g-a*h)/det,(a*e-b*d)/det]];
+  return{cov:inv,
+    sigma:{logM:Math.sqrt(Math.max(0,inv[0][0])),
+           c:par.c*Math.sqrt(Math.max(0,inv[1][1])),
+           ups:Math.sqrt(Math.max(0,inv[2][2]))},
+    corr:function(i,j){return inv[i][j]/Math.sqrt(inv[i][i]*inv[j][j]);}};}
+/* profiled chi2 grid over (logM, c), optimising ups by golden section */
+function profileChi2(logM,c,data){
+  function f(u){return chi2({logM:logM,c:c,ups:u},data);}
+  var a=0.05,b=3,gr=(Math.sqrt(5)-1)/2,x1=b-gr*(b-a),x2=a+gr*(b-a),f1=f(x1),f2=f(x2),i;
+  for(i=0;i<40;i++){if(f1<f2){b=x2;x2=x1;f2=f1;x1=b-gr*(b-a);f1=f(x1);}
+    else{a=x1;x1=x2;f1=f2;x2=a+gr*(b-a);f2=f(x2);}}
+  var u=(a+b)/2;return{chi2:f(u),ups:u};}
+function contourGrid(data,center,nLogM,nC){
+  nLogM=nLogM||37;nC=nC||37;
+  var lm0=center.logM-0.75,lm1=center.logM+0.75;
+  var lc0=Math.log(center.c)-0.95,lc1=Math.log(center.c)+0.95;
+  var grid=[],min=Infinity,i,j;
+  for(j=0;j<nC;j++){var row=[];
+    for(i=0;i<nLogM;i++){var lm=lm0+(lm1-lm0)*i/(nLogM-1);
+      var c=Math.exp(lc0+(lc1-lc0)*j/(nC-1));
+      var v=profileChi2(lm,c,data).chi2;row.push(v);if(v<min)min=v;}
+    grid.push(row);}
+  return{grid:grid,lm0:lm0,lm1:lm1,lc0:lc0,lc1:lc1,minChi2:min,nLogM:nLogM,nC:nC};}
+
+/* ---------- UI ---------- */
+var state={galKey:'mw',seed:42,par:{logM:12,c:10,ups:1},data:null,fitResult:null,contour:null};
+function $(id){return document.getElementById(id);}
+function fmt(x,d){return isFinite(x)?x.toFixed(d===undefined?2:d):'∞';}
+function regenerate(){state.data=generateData(state.galKey,state.seed);
+  state.fitResult=null;state.contour=null;draw();}
+function syncLabels(){$('o-logm').textContent=fmt(state.par.logM,2);
+  $('o-c').textContent=fmt(state.par.c,1);$('o-ups').textContent=fmt(state.par.ups,2);}
+function draw(){
+  syncLabels();
+  var gal=GALAXIES[state.galKey],data=state.data,par=state.par;
+  var c2=chi2(par,data),dof=data.points.length-3;
+  var rms=Math.sqrt(data.points.reduce(function(s,p){
+    return s+Math.pow(p.v-vTotal(p.r,par,gal),2);},0)/data.points.length);
+  $('k-chi2').textContent=fmt(c2,1)+' / '+dof;
+  $('k-rms').textContent=fmt(rms,1);
+  var vmax=0,r;for(r=0.2;r<=gal.rMax;r+=gal.rMax/200)vmax=Math.max(vmax,vTotal(r,par,gal));
+  $('k-vmax').textContent=fmt(vmax,0);
+  var rOut=gal.rMax;
+  $('k-fdm').textContent=fmt(v2NFW(rOut,Math.pow(10,par.logM),par.c)/v2Total(rOut,par,gal)*100,0)+'%';
+  var fc=fisherCov(par,data);
+  var rows=[['log₁₀ M₂₀₀',gal.truth.logM,par.logM,fc?fc.sigma.logM:NaN,3],
+            ['c₂₀₀',gal.truth.c,par.c,fc?fc.sigma.c:NaN,2],
+            ['Υ（盤質光比縮放）',gal.truth.ups,par.ups,fc?fc.sigma.ups:NaN,3]];
+  $('tbody').innerHTML=rows.map(function(rw){
+    return '<tr><td>'+rw[0]+'</td><td>'+fmt(rw[1],rw[4])+'</td><td>'+fmt(rw[2],rw[4])+
+      '</td><td>± '+fmt(rw[3],rw[4])+'</td></tr>';}).join('');
+  drawCurve();drawContour();
+}
+function drawCurve(){
+  var cv=$('cv');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d');if(!ctx)return;
+  var gal=GALAXIES[state.galKey],data=state.data,par=state.par;
+  var W=cv.width,H=cv.height,padL=58,padR=16,padT=18,padB=70,resH=64;
+  var plotH=H-padT-padB-resH;
+  var vmax=0;data.points.forEach(function(p){vmax=Math.max(vmax,p.v+p.sigma);});
+  vmax*=1.18;
+  function X(r){return padL+r/gal.rMax*(W-padL-padR);}
+  function Y(v){return padT+plotH-v/vmax*plotH;}
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='rgba(150,140,220,.25)';ctx.fillStyle='#a49fd0';ctx.font='12px system-ui';
+  var i;for(i=0;i<=4;i++){var v=vmax*i/4;ctx.beginPath();ctx.moveTo(padL,Y(v));
+    ctx.lineTo(W-padR,Y(v));ctx.stroke();ctx.fillText(v.toFixed(0),padL-34,Y(v)+4);}
+  for(i=0;i<=5;i++){var r=gal.rMax*i/5;ctx.fillText(r.toFixed(0),X(r)-6,H-padB+18);}
+  ctx.fillText('r（kpc）',W-70,H-padB+18);ctx.fillText('V（km/s）',8,padT+4);
+  function curve(fn,color,dash,width){ctx.strokeStyle=color;ctx.lineWidth=width||2;
+    ctx.setLineDash(dash||[]);ctx.beginPath();var started=false;
+    for(var k=0;k<=220;k++){var rr=gal.rMax*k/220,v=fn(rr);
+      if(!started){ctx.moveTo(X(rr),Y(v));started=true;}else ctx.lineTo(X(rr),Y(v));}
+    ctx.stroke();ctx.setLineDash([]);}
+  curve(function(r){return Math.sqrt(par.ups*v2Disk(r,gal.Md,gal.Rd));},'#ffd166',[6,4]);
+  if(gal.Mb>0)curve(function(r){return Math.sqrt(v2Bulge(r,gal.Mb,gal.a));},'#ff7a90',[6,4]);
+  curve(function(r){return Math.sqrt(v2NFW(r,Math.pow(10,par.logM),par.c));},'#b78cff',[6,4]);
+  curve(function(r){return vTotal(r,par,gal);},'#ece9fb',null,2.6);
+  // synthetic data points with error bars
+  data.points.forEach(function(p){
+    ctx.strokeStyle='rgba(236,233,251,.65)';ctx.lineWidth=1.2;ctx.beginPath();
+    ctx.moveTo(X(p.r),Y(p.v-p.sigma));ctx.lineTo(X(p.r),Y(p.v+p.sigma));ctx.stroke();
+    ctx.fillStyle='#5fd4ff';ctx.beginPath();ctx.arc(X(p.r),Y(p.v),3.4,0,2*Math.PI);ctx.fill();});
+  // residuals
+  var ry0=padT+plotH+16,rmax=20;
+  ctx.strokeStyle='rgba(150,140,220,.4)';ctx.beginPath();
+  ctx.moveTo(padL,ry0+resH/2);ctx.lineTo(W-padR,ry0+resH/2);ctx.stroke();
+  ctx.fillStyle='#a49fd0';ctx.fillText('殘差',8,ry0+resH/2+4);
+  data.points.forEach(function(p){var res=p.v-vTotal(p.r,par,gal);
+    var y=ry0+resH/2-Math.max(-rmax,Math.min(rmax,res))/rmax*(resH/2-4);
+    ctx.fillStyle=Math.abs(res)>2*p.sigma?'#ff7a90':'#7ee2a8';
+    ctx.beginPath();ctx.arc(X(p.r),y,3,0,2*Math.PI);ctx.fill();});
+}
+function drawContour(){
+  var cv=$('cv2');if(!cv||!cv.getContext)return;var ctx=cv.getContext('2d');if(!ctx)return;
+  var W=cv.width,H=cv.height,padL=58,padR=16,padT=16,padB=44;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#a49fd0';ctx.font='12px system-ui';
+  if(!state.contour){ctx.fillText('（尚未計算等高線）',padL+10,H/2);return;}
+  var ct=state.contour,gal=GALAXIES[state.galKey];
+  var cw=(W-padL-padR)/ct.nLogM,ch=(H-padT-padB)/ct.nC,i,j;
+  for(j=0;j<ct.nC;j++)for(i=0;i<ct.nLogM;i++){
+    var d=ct.grid[j][i]-ct.minChi2;
+    ctx.fillStyle=d<=2.30?'rgba(255,209,102,.92)':d<=6.17?'rgba(183,140,255,.75)':
+      d<=11.83?'rgba(120,90,220,.45)':'rgba(60,45,130,'+Math.max(0.06,0.4-d/220)+')';
+    ctx.fillRect(padL+i*cw,padT+(ct.nC-1-j)*ch,cw+1,ch+1);}
+  function X(lm){return padL+(lm-ct.lm0)/(ct.lm1-ct.lm0)*(W-padL-padR);}
+  function Y(c){return padT+(ct.lc1-Math.log(c))/(ct.lc1-ct.lc0)*(H-padT-padB);}
+  ctx.fillStyle='#a49fd0';
+  for(i=0;i<=4;i++){var lm=ct.lm0+(ct.lm1-ct.lm0)*i/4;
+    ctx.fillText(lm.toFixed(2),X(lm)-14,H-padB+18);}
+  for(j=0;j<=4;j++){var c=Math.exp(ct.lc0+(ct.lc1-ct.lc0)*j/4);
+    ctx.fillText(c.toFixed(0),padL-30,Y(c)+4);}
+  ctx.fillText('log₁₀ M₂₀₀',W-110,H-8);ctx.fillText('c₂₀₀',10,padT+4);
+  // truth X and best fit dot
+  ctx.strokeStyle='#fff';ctx.lineWidth=2;var tx=X(gal.truth.logM),ty=Y(gal.truth.c);
+  ctx.beginPath();ctx.moveTo(tx-7,ty-7);ctx.lineTo(tx+7,ty+7);
+  ctx.moveTo(tx+7,ty-7);ctx.lineTo(tx-7,ty+7);ctx.stroke();
+  if(state.fitResult){ctx.fillStyle='#0d0a1a';ctx.beginPath();
+    ctx.arc(X(state.fitResult.par.logM),Y(state.fitResult.par.c),5,0,2*Math.PI);ctx.fill();
+    ctx.strokeStyle='#fff';ctx.stroke();}
+}
+function setPar(par){state.par={logM:par.logM,c:par.c,ups:par.ups};
+  $('in-logm').value=par.logM;$('in-c').value=par.c;$('in-ups').value=par.ups;draw();}
+function doFit(){
+  var res=fit(state.data,state.par);state.fitResult=res;
+  var gal=GALAXIES[state.galKey],fc=fisherCov(res.par,state.data);
+  $('fit-info').innerHTML='擬合完成：χ²=<b>'+fmt(res.chi2,1)+'</b>（自由度 '+res.dof+
+    '，χ²/dof='+fmt(res.chi2/res.dof,2)+'）；log M₂₀₀=<b>'+fmt(res.par.logM,3)+
+    '</b>（真值 '+gal.truth.logM+'）、c=<b>'+fmt(res.par.c,2)+'</b>（真值 '+gal.truth.c+
+    '）、Υ=<b>'+fmt(res.par.ups,3)+'</b>（真值 '+gal.truth.ups+'）。'+
+    (fc?'參數相關係數 corr(logM, ln c)=<b>'+fmt(fc.corr(0,1),2)+
+      '</b>、corr(logM, Υ)=<b>'+fmt(fc.corr(0,2),2)+
+      '</b>——接近 ±1 即強簡併，單一旋轉曲線難以同時定死三者。':'');
+  setPar(res.par);}
+function doContour(){
+  var center=state.fitResult?state.fitResult.par:state.par;
+  state.contour=contourGrid(state.data,center);
+  $('contour-info').innerHTML='等高線完成：剖面化最小 χ²=<b>'+fmt(state.contour.minChi2,1)+
+    '</b>。亮黃 Δχ²≤2.30（68%）、紫 Δχ²≤6.17（95%）；✕ 真值、● 最佳擬合。'+
+    '區域沿對角拉長＝M₂₀₀–c 簡併方向。';
+  drawContour();}
+function applyPreset(key){state.galKey=key;
+  var gal=GALAXIES[key];
+  // start sliders offset from truth so the fit has something to do
+  state.par={logM:gal.truth.logM-0.35,c:Math.max(3.5,gal.truth.c*0.65),ups:0.65};
+  $('in-logm').value=state.par.logM;$('in-c').value=state.par.c;$('in-ups').value=state.par.ups;
+  $('fit-info').textContent='已載入「'+gal.name+'」合成資料（真值 logM='+gal.truth.logM+
+    '、c='+gal.truth.c+'、Υ='+gal.truth.ups+'）；滑桿起始值故意偏移，按「自動擬合」回收參數。';
+  regenerate();}
+[['in-logm','logM'],['in-c','c'],['in-ups','ups']].forEach(function(pair){
+  $(pair[0]).addEventListener('input',function(e){
+    state.par[pair[1]]=Number(e.target.value);draw();});});
+$('in-seed').addEventListener('change',function(e){
+  state.seed=parseInt(e.target.value,10)||0;regenerate();});
+$('btn-fit').addEventListener('click',doFit);
+$('btn-regen').addEventListener('click',function(){regenerate();
+  $('fit-info').textContent='已以種子 '+state.seed+' 重新產生合成資料。';});
+$('btn-contour').addEventListener('click',doContour);
+document.querySelectorAll('#presets button').forEach(function(b){
+  b.addEventListener('click',function(){applyPreset(b.dataset.p);});});
+regenerate();
+
+window.__app={G:G,RHO_CRIT:RHO_CRIT,mulberry32:mulberry32,gauss:gauss,
+  besselI0:besselI0,besselI1:besselI1,besselK0:besselK0,besselK1:besselK1,
+  v2Disk:v2Disk,v2Bulge:v2Bulge,r200Of:r200Of,nfwF:nfwF,v2NFW:v2NFW,
+  v2Total:v2Total,vTotal:vTotal,GALAXIES:GALAXIES,generateData:generateData,
+  chi2:chi2,nelderMead:nelderMead,fit:fit,fisherCov:fisherCov,
+  profileChi2:profileChi2,contourGrid:contourGrid,
+  getState:function(){return state;},applyPreset:applyPreset,doFit:doFit,
+  doContour:doContour,setPar:setPar,draw:draw};
+</script>
+</body>
+</html>
